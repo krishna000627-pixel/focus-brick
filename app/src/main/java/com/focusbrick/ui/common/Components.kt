@@ -336,7 +336,8 @@ fun CoinBurstOverlay(trigger: Int, amount: Int, modifier: Modifier = Modifier) {
                 .graphicsLayer {
                     translationY = -54 * progress
                     this.alpha = alpha
-                    scale = 0.85f + 0.35f * progress
+                    scaleX = 0.85f + 0.35f * progress
+                    scaleY = 0.85f + 0.35f * progress
                 },
             style = MaterialTheme.typography.displaySmall,
             color = Gold,

@@ -9,6 +9,7 @@ import android.os.Build
 import android.provider.Settings
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
@@ -93,7 +94,8 @@ class SettingsViewModel @Inject constructor(
     fun saveRewards(habit: Int, todo: Int, focus: Int, unlock: Int, cap: Int) = viewModelScope.launch { settings.updateRewards(habit, todo, focus, unlock, cap) }
 }
 
-private val quietSwitchColors = SwitchDefaults.colors(
+@Composable
+private fun quietSwitchColors() = SwitchDefaults.colors(
     checkedThumbColor = InkDeep,
     checkedTrackColor = Periwinkle,
     uncheckedThumbColor = Muted,
@@ -356,7 +358,7 @@ private fun SwitchRow(title: String, subtitle: String, checked: Boolean, onCheck
             Text(subtitle, style = MaterialTheme.typography.bodySmall, color = Muted)
         }
         Spacer(Modifier.width(12.dp))
-        Switch(checked = checked, onCheckedChange = onChecked, colors = quietSwitchColors)
+        Switch(checked = checked, onCheckedChange = onChecked, colors = quietSwitchColors())
     }
 }
 
