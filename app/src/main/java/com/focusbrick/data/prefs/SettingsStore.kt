@@ -7,6 +7,7 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.focusbrick.data.repo.todayKey
 import com.focusbrick.domain.model.SettingsState
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.Flow
@@ -43,6 +44,10 @@ class SettingsStore @Inject constructor(@ApplicationContext private val context:
         val TEMP_UNLOCK_PKG = stringPreferencesKey("temp_unlock_pkg")
         val EARNED_TODAY = intPreferencesKey("earned_today")
         val EARNED_DAY = stringPreferencesKey("earned_day")
+    }
+
+    val earnedToday: Flow<Int> = context.dataStore.data.map { p ->
+        if ((p[K.EARNED_DAY] ?: "") == todayKey()) (p[K.EARNED_TODAY] ?: 0) else 0
     }
 
     val flow: Flow<SettingsState> = context.dataStore.data.map { p ->

@@ -4,19 +4,36 @@ import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.core.view.WindowCompat
 import com.focusbrick.data.prefs.SettingsStore
-import com.focusbrick.data.repo.WalletRepo
 import com.focusbrick.data.repo.LogRepo
-import com.focusbrick.ui.theme.FocusBrickTheme
+import com.focusbrick.data.repo.WalletRepo
+import com.focusbrick.domain.model.SettingsState
+import com.focusbrick.ui.common.CoinPill
+import com.focusbrick.ui.common.ModePill
+import com.focusbrick.ui.common.QuietBackground
+import com.focusbrick.ui.common.QuietButton
+import com.focusbrick.ui.theme.*
+import com.focusbrick.util.Sound
 import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -30,96 +47,149 @@ class BlockedActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        WindowCompat.getInsetsController(window, window.decorView).isAppearanceLightStatusBars = false
         val blockedPkg = intent.getStringExtra(EXTRA_BLOCKED_PKG) ?: "this app"
         val inFocus = intent.getBooleanExtra(EXTRA_IN_FOCUS, false)
+        val appLabel = labelForPkg(blockedPkg)
+        Sound.blocked(this)
 
         setContent {
             FocusBrickTheme {
-                val scope = rememberCoroutineScope()
-                val balance by walletRepo.observeBalance().collectAsState(initial = 0)
-                val settingsState by settings.flow.collectAsState(initial = com.focusbrick.domain.model.SettingsState())
-                var msg by remember { mutableStateOf<String?>(null) }
+                QuietBackground {
+                    val scope = rememberCoroutineScope()
+                    val balance by walletRepo.observeBalance().collectAsState(initial = 0)
+                    val settingsState by settings.flow.collectAsState(initial = SettingsState())
+                    var msg by remember { mutableStateOf<String?>(null) }
+                    var pause by remember { mutableIntStateOf(5) }
 
-                Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-                    Column(
-                        modifier = Modifier.fillMaxSize().padding(24.dp),
-                        verticalArrangement = Arrangement.Center,
-                        horizontalAlignment = Alignment.CenterHorizontally
+                    // ScreenZen-inspired friction: a short reflection pause before an impulse unlock.
+                    LaunchedEffect(Unit) {
+                        while (pause > 0) {
+                            delay(1000)
+                            pause--
+                        }
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(horizontal = 24.dp, vertical = 32.dp),
+                        contentAlignment = Alignment.Center,
                     ) {
-                        Text("Blocked", style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
-                        Spacer(Modifier.height(12.dp))
-                        Text(
-                            if (inFocus) "Focus is active. \"$blockedPkg\" is not allowed right now."
-                            else "\"$blockedPkg\" is blocked in strict mode.",
-                            textAlign = TextAlign.Center,
-                            style = MaterialTheme.typography.bodyLarge
+                        // Soft rose halo behind the frosted panel
+                        Box(
+                            modifier = Modifier
+                                .size(420.dp)
+                                .clip(CircleShape)
+                                .background(Brush.radialGradient(listOf(Rose.copy(alpha = 0.13f), Color.Transparent))),
                         )
-                        Spacer(Modifier.height(8.dp))
-                        Text("Coins: $balance", style = MaterialTheme.typography.labelLarge)
-                        if (msg != null) {
-                            Spacer(Modifier.height(8.dp))
-                            Text(msg!!, color = MaterialTheme.colorScheme.error, textAlign = TextAlign.Center)
-                        }
-                        Spacer(Modifier.height(24.dp))
-
-                        Button(onClick = { goHome() }, modifier = Modifier.fillMaxWidth()) {
-                            Text("Go Home")
-                        }
-
-                        if (!inFocus) {
-                            Spacer(Modifier.height(12.dp))
-                            val cost = settingsState.unlockCostPer10Min
-                            OutlinedButton(
-                                onClick = {
-                                    scope.launch {
-                                        val s = settings.flow.first()
-                                        val now = System.currentTimeMillis()
-                                        val focusActive = settings.focusActive.first()
-                                        val focusEnd = settings.focusEndAt.first()
-                                        if (focusActive && focusEnd > now) {
-                                            msg = "Focus is active. No unlocks during focus."
-                                            return@launch
-                                        }
-                                        val ok = walletRepo.spend(cost, "Unlock 10 min: $blockedPkg", blockedPkg)
-                                        if (ok) {
-                                            val until = System.currentTimeMillis() + 10 * 60 * 1000L
-                                            settings.setTempUnlock(blockedPkg, until)
-                                            logRepo.log("temp_unlock", "$blockedPkg for 10m cost=$cost")
-                                            msg = "Unlocked for 10 minutes."
-                                            // Return to the app the user wanted
-                                            val launch = packageManager.getLaunchIntentForPackage(blockedPkg)
-                                            if (launch != null) startActivity(launch) else goHome()
-                                            finish()
-                                        } else {
-                                            msg = "Not enough coins ($cost needed)."
-                                        }
-                                    }
-                                },
-                                modifier = Modifier.fillMaxWidth()
+                        Surface(
+                            shape = RoundedCornerShape(28.dp),
+                            color = Frost.copy(alpha = 0.90f),
+                            border = BorderStroke(1.dp, Hairline),
+                            shadowElevation = 24.dp,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Column(
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 30.dp),
+                                verticalArrangement = Arrangement.Center,
+                                horizontalAlignment = Alignment.CenterHorizontally,
                             ) {
-                                Text("Spend $cost coins for 10 min (not during focus)")
-                            }
-                        } else {
-                            Spacer(Modifier.height(12.dp))
-                            Text(
-                                "No pause, no paid unlock during focus. Finish the session.",
-                                textAlign = TextAlign.Center,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.secondary
-                            )
-                        }
+                                ModePill(if (inFocus) "Focus active" else "Strict mode", Rose)
+                                Spacer(Modifier.height(24.dp))
+                                Box(
+                                    modifier = Modifier
+                                        .size(76.dp)
+                                        .clip(CircleShape)
+                                        .background(RoseSoft)
+                                        .border(1.dp, Rose.copy(alpha = 0.35f), CircleShape),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(Icons.Filled.Lock, contentDescription = null, tint = Rose, modifier = Modifier.size(30.dp))
+                                }
+                                Spacer(Modifier.height(20.dp))
+                                Text("Blocked", style = MaterialTheme.typography.displayMedium.copy(fontSize = 54.sp), color = Rose)
+                                Spacer(Modifier.height(10.dp))
+                                Text(
+                                    if (inFocus) "“$appLabel” stays locked until your focus session ends."
+                                    else "“$appLabel” isn't on your Allowed list.",
+                                    textAlign = TextAlign.Center,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = Muted,
+                                )
+                                Spacer(Modifier.height(20.dp))
+                                CoinPill(balance)
 
-                        Spacer(Modifier.height(24.dp))
-                        TextButton(onClick = {
-                            // Open our app (home/settings) - still protected by PIN inside
-                            val i = packageManager.getLaunchIntentForPackage(packageName)
-                            if (i != null) startActivity(i) else goHome()
-                        }) { Text("Open Focus Brick") }
+                                if (msg != null) {
+                                    Spacer(Modifier.height(10.dp))
+                                    Text(msg!!, color = Rose, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodySmall)
+                                }
+                                Spacer(Modifier.height(28.dp))
+
+                                QuietButton("Go home", { goHome() }, modifier = Modifier.fillMaxWidth(), primary = false, accent = Periwinkle)
+
+                                if (!inFocus) {
+                                    Spacer(Modifier.height(12.dp))
+                                    val cost = settingsState.unlockCostPer10Min
+                                    val enabled = pause == 0 && balance >= cost
+                                    QuietButton(
+                                        text = when {
+                                            pause > 0 -> "Is this worth $cost coins? · ${pause}s"
+                                            balance < cost -> "Need $cost coins for 10 min"
+                                            else -> "Spend $cost coins for 10 min"
+                                        },
+                                        onClick = {
+                                            scope.launch {
+                                                val now = System.currentTimeMillis()
+                                                if (settings.focusActive.first() && settings.focusEndAt.first() > now) {
+                                                    msg = "Focus is active. No unlocks during focus."
+                                                    return@launch
+                                                }
+                                                val ok = walletRepo.spend(cost, "Unlock 10 min: $blockedPkg", blockedPkg)
+                                                if (ok) {
+                                                    settings.setTempUnlock(blockedPkg, now + 10 * 60 * 1000L)
+                                                    logRepo.log("temp_unlock", "$blockedPkg for 10m cost=$cost")
+                                                    val launch = packageManager.getLaunchIntentForPackage(blockedPkg)
+                                                    if (launch != null) startActivity(launch) else goHome()
+                                                    finish()
+                                                } else {
+                                                    msg = "Not enough coins ($cost needed)."
+                                                }
+                                            }
+                                        },
+                                        enabled = enabled,
+                                        modifier = Modifier.fillMaxWidth(),
+                                        accent = Gold,
+                                    )
+                                } else {
+                                    Spacer(Modifier.height(20.dp))
+                                    Text(
+                                        "NO PAUSE · NO PAID UNLOCK · FINISH THE SESSION",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = Gold,
+                                        textAlign = TextAlign.Center,
+                                    )
+                                }
+
+                                Spacer(Modifier.height(18.dp))
+                                TextButton(onClick = {
+                                    val i = packageManager.getLaunchIntentForPackage(packageName)
+                                    if (i != null) startActivity(i) else goHome()
+                                }) { Text("Open Focus Brick", color = Muted, style = MaterialTheme.typography.bodySmall) }
+                            }
+                        }
                     }
                 }
             }
         }
     }
+
+    private fun labelForPkg(pkg: String): String = try {
+        val pm = packageManager
+        val appInfo = pm.getApplicationInfo(pkg, 0)
+        pm.getApplicationLabel(appInfo)?.toString() ?: pkg
+    } catch (_: Throwable) { pkg }
 
     private fun goHome() {
         val home = Intent(Intent.ACTION_MAIN).apply {
@@ -129,10 +199,7 @@ class BlockedActivity : ComponentActivity() {
         startActivity(home)
     }
 
-    override fun onBackPressed() {
-        // In strict mode don't let back escape to the blocked app
-        goHome()
-    }
+    override fun onBackPressed() { goHome() }
 
     companion object {
         const val EXTRA_BLOCKED_PKG = "blocked_pkg"

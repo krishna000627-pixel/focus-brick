@@ -2,28 +2,26 @@ package com.focusbrick.ui.home
 
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.painter.BitmapPainter
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -33,13 +31,14 @@ import com.focusbrick.data.repo.AppRuleRepo
 import com.focusbrick.data.repo.WalletRepo
 import com.focusbrick.domain.model.SettingsState
 import com.focusbrick.system.timer.EnforcementService
-import com.focusbrick.ui.common.StatChip
+import com.focusbrick.ui.common.*
+import com.focusbrick.ui.theme.*
+import com.focusbrick.util.Sound
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -79,87 +78,147 @@ fun HomeScreen(onNavigate: (String) -> Unit, vm: HomeViewModel = hiltViewModel()
     LaunchedEffect(Unit) { while (true) { delay(1000); now = System.currentTimeMillis() } }
 
     val timeFmt = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
-    val dateFmt = remember { SimpleDateFormat("EEEE, MMM d", Locale.getDefault()) }
+    val dateFmt = remember { SimpleDateFormat("EEEE · MMM d", Locale.getDefault()) }
     val inFocus = focusActive && focusEndAt > now
     val remaining = ((focusEndAt - now).coerceAtLeast(0) / 1000).toInt()
     val mm = remaining / 60
     val ss = remaining % 60
+    val totalSeconds = (s.focusMinutes * 60).coerceAtLeast(1)
+    val progress = if (inFocus) (1f - remaining.toFloat() / totalSeconds).coerceIn(0f, 1f) else 0f
+    val focusAccent = if (inFocus) Periwinkle else Gold
 
-    Column(
-        modifier = Modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 16.dp)
-    ) {
-        Spacer(Modifier.height(8.dp))
-        Text(timeFmt.format(Date(now)), fontSize = 56.sp, fontWeight = FontWeight.Light, letterSpacing = (-1).sp)
-        Text(dateFmt.format(Date(now)), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Spacer(Modifier.height(16.dp))
-
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            StatChip("Coins", "$balance", modifier = Modifier.weight(1f))
-            StatChip("Mode", if (s.strictMode) "Strict" else "Open", modifier = Modifier.weight(1f))
+    Column(modifier = Modifier.fillMaxSize().padding(horizontal = 22.dp, vertical = 16.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+            ModePill(if (s.strictMode) "Strict mode" else "Open", if (s.strictMode) Rose else Muted)
+            Spacer(Modifier.weight(1f))
+            CoinPill(balance)
         }
 
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(26.dp))
 
-        // Focus status card
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(20.dp),
-            colors = CardDefaults.cardColors(
-                containerColor = if (inFocus) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
-            )
+        Text(timeFmt.format(Date(now)), style = MaterialTheme.typography.displayLarge, color = Cream)
+        Spacer(Modifier.height(2.dp))
+        Text(dateFmt.format(Date(now)).uppercase(), style = MaterialTheme.typography.labelMedium, color = Muted)
+
+        Spacer(Modifier.height(24.dp))
+
+        QuietCard(
+            accent = focusAccent,
+            modifier = Modifier.clickable {
+                if (inFocus) onNavigate("focus")
+                else {
+                    Sound.start(ctx)
+                    EnforcementService.startFocus(ctx, "FOCUS", s.focusMinutes)
+                    onNavigate("focus")
+                }
+            },
         ) {
-            Row(
-                modifier = Modifier.padding(16.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(
-                        if (inFocus) (if (focusType == "FOCUS") "Focusing" else "Break") else "No active session",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold
+                        if (inFocus) (if (focusType == "FOCUS") "FOCUS IN PROGRESS" else "ON A BREAK") else "READY TO FOCUS",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = focusAccent,
                     )
+                    Spacer(Modifier.height(8.dp))
                     Text(
-                        if (inFocus) String.format("%02d:%02d remaining", mm, ss) else "Start a Pomodoro to earn coins & block distractions",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        if (inFocus) String.format("%02d:%02d", mm, ss) else "One session",
+                        style = MaterialTheme.typography.displaySmall,
+                        color = Cream,
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        if (inFocus) "Locked in · no pause, no unlock" else "${s.focusMinutes} min · only Allowed apps open",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Muted,
                     )
                 }
-                FilledTonalButton(onClick = {
-                    if (inFocus) onNavigate("focus")
-                    else {
-                        EnforcementService.startFocus(ctx, "FOCUS", s.focusMinutes)
-                        onNavigate("focus")
+                Spacer(Modifier.width(12.dp))
+                Box(Modifier.size(74.dp), contentAlignment = Alignment.Center) {
+                    Canvas(Modifier.fillMaxSize()) {
+                        val stroke = 4.dp.toPx()
+                        val inset = stroke / 2 + 2.dp.toPx()
+                        drawCircle(
+                            color = focusAccent.copy(alpha = 0.14f),
+                            radius = (size.minDimension / 2) - inset,
+                            center = Offset(size.width / 2, size.height / 2),
+                            style = Stroke(width = stroke),
+                        )
+                        if (inFocus) {
+                            drawArc(
+                                color = focusAccent,
+                                startAngle = -90f,
+                                sweepAngle = 360f * progress,
+                                useCenter = false,
+                                topLeft = androidx.compose.ui.geometry.Offset(inset, inset),
+                                size = androidx.compose.ui.geometry.Size(size.width - inset * 2, size.height - inset * 2),
+                                style = Stroke(width = stroke, cap = StrokeCap.Round),
+                            )
+                        }
                     }
-                }) {
-                    Icon(if (inFocus) Icons.Filled.Lock else Icons.Filled.PlayArrow, contentDescription = null)
-                    Spacer(Modifier.width(6.dp))
-                    Text(if (inFocus) "View" else "Start")
+                    Surface(
+                        shape = CircleShape,
+                        color = if (inFocus) focusAccent.copy(alpha = 0.16f) else Gold,
+                        modifier = Modifier.size(48.dp),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            if (inFocus) {
+                                Text(
+                                    String.format("%02d", remaining / 60),
+                                    style = MaterialTheme.typography.titleLarge,
+                                    color = focusAccent,
+                                )
+                            } else {
+                                Icon(
+                                    Icons.Filled.PlayArrow,
+                                    contentDescription = "Start focus",
+                                    tint = InkDeep,
+                                    modifier = Modifier.size(24.dp),
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }
 
-        Spacer(Modifier.height(20.dp))
-        Text("Allowed apps", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(22.dp))
+        SectionTitle(
+            "Allowed",
+            "${allowed.size}",
+            action = {
+                TextButton(onClick = { onNavigate("apps") }) {
+                    Text("MANAGE", style = MaterialTheme.typography.labelSmall, color = Gold)
+                }
+            }
+        )
+        Spacer(Modifier.height(14.dp))
 
         if (allowed.isEmpty()) {
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f))
-            ) {
-                Column(Modifier.padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("No allowed apps yet", fontWeight = FontWeight.Medium)
-                    Spacer(Modifier.height(6.dp))
-                    Text("Go to Apps tab to mark apps as Allowed. In strict mode, only Allowed apps open.", style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            QuietCard(accent = Gold) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
+                ) {
+                    Text("Your quiet corner", style = MaterialTheme.typography.headlineSmall, color = Cream)
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        "In strict mode, only apps you mark Allowed can open. Start with Phone, Messages and Clock.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Muted,
+                        textAlign = TextAlign.Center,
+                    )
+                    Spacer(Modifier.height(16.dp))
+                    QuietButton("Choose allowed apps", { onNavigate("apps") }, modifier = Modifier.fillMaxWidth())
                 }
             }
         } else {
             LazyVerticalGrid(
                 columns = GridCells.Fixed(4),
-                verticalArrangement = Arrangement.spacedBy(14.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.weight(1f, fill = true)
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.weight(1f, fill = true),
+                contentPadding = PaddingValues(bottom = 8.dp),
             ) {
                 items(allowed, key = { it.packageName }) { app ->
                     AllowedAppTile(app = app, onClick = { launchApp(ctx, app.packageName) })
@@ -171,46 +230,21 @@ fun HomeScreen(onNavigate: (String) -> Unit, vm: HomeViewModel = hiltViewModel()
 
 @Composable
 private fun AllowedAppTile(app: AppRuleEntity, onClick: () -> Unit) {
-    val ctx = LocalContext.current
-    val icon = remember(app.packageName) {
-        try { ctx.packageManager.getApplicationIcon(app.packageName) } catch (_: Throwable) { null }
-    }
     Column(
-        modifier = Modifier.clickable(onClick = onClick).padding(4.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
+        modifier = Modifier.clickable(onClick = onClick).padding(2.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceVariant, tonalElevation = 2.dp) {
-            Box(Modifier.size(52.dp), contentAlignment = Alignment.Center) {
-                if (icon != null) {
-                    // Render Drawable via AndroidView-less fallback: show initials if no compose-drawable helper.
-                    androidx.compose.foundation.Image(
-                        painter = drawablePainter(icon),
-                        contentDescription = app.label,
-                        modifier = Modifier.size(40.dp)
-                    )
-                } else {
-                    Text(app.label.take(1).uppercase(), fontWeight = FontWeight.Bold)
-                }
-            }
-        }
-        Spacer(Modifier.height(6.dp))
-        Text(app.label, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
+        AppIconWell(app.packageName, app.label, size = 62.dp)
+        Spacer(Modifier.height(8.dp))
+        Text(
+            app.label,
+            style = MaterialTheme.typography.labelSmall,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center,
+            color = Cream,
+        )
     }
-}
-
-@Composable
-private fun drawablePainter(drawable: android.graphics.drawable.Drawable): androidx.compose.ui.graphics.painter.Painter {
-    // simple bitmap conversion
-    val bitmap = remember(drawable) {
-        val w = if (drawable.intrinsicWidth > 0) drawable.intrinsicWidth else 96
-        val h = if (drawable.intrinsicHeight > 0) drawable.intrinsicHeight else 96
-        val bmp = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888)
-        val canvas = android.graphics.Canvas(bmp)
-        drawable.setBounds(0, 0, canvas.width, canvas.height)
-        drawable.draw(canvas)
-        bmp
-    }
-    return androidx.compose.ui.graphics.painter.BitmapPainter(bitmap.asImageBitmap())
 }
 
 private fun launchApp(context: Context, pkg: String) {

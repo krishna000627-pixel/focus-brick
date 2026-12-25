@@ -19,7 +19,7 @@ A super-strict Android app that combines:
 This is a standard Android/Gradle project (Kotlin + Jetpack Compose + Hilt + Room + DataStore).
 
 Requirements:
-- Android Studio / Android SDK (API 34)
+- Android Studio / Android SDK (API 35)
 - JDK 17
 
 Build:
@@ -73,6 +73,8 @@ The app also shows this command in Settings.
 - Personal/hobbyist project. Not designed for Play Store policy compliance.
 - Blocking is "soft" enforcement via Accessibility + overlay; with WRITE_SECURE_SETTINGS self-heal and device admin it is much harder to bypass, but not a true OS kiosk without device-owner/lock-task provisioning.
 - Sounds in `app/src/main/res/raw/` are small CC-licensed UI sounds downloaded from Google Actions sound library.
+- UI ("Quiet Focus"): midnight ink, frosted glass, soft indigo bloom, champagne gold coins; color/typography direction informed by Opal, ScreenZen, HabitKit, Focus Keeper and Forest screenshots, plus design galleries (Screenlane / Godly / Awwwards).
+- Bundled fonts from [google/fonts](https://github.com/google/fonts) under the SIL Open Font License 1.1: `Outfit` (variable) and `Instrument Serif` (Regular, Italic).
 
 ## Release builds / CI
 

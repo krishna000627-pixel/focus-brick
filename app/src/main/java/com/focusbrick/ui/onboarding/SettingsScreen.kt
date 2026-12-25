@@ -7,13 +7,18 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -26,8 +31,8 @@ import com.focusbrick.domain.model.SettingsState
 import com.focusbrick.system.PolicyManager
 import com.focusbrick.system.admin.StrictDeviceAdminReceiver
 import com.focusbrick.system.timer.EnforcementService
-import com.focusbrick.ui.common.PinDialog
-import com.focusbrick.ui.common.SectionCard
+import com.focusbrick.ui.common.*
+import com.focusbrick.ui.theme.*
 import com.focusbrick.util.PinUtil
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.SharingStarted
@@ -88,6 +93,14 @@ class SettingsViewModel @Inject constructor(
     fun saveRewards(habit: Int, todo: Int, focus: Int, unlock: Int, cap: Int) = viewModelScope.launch { settings.updateRewards(habit, todo, focus, unlock, cap) }
 }
 
+private val quietSwitchColors = SwitchDefaults.colors(
+    checkedThumbColor = InkDeep,
+    checkedTrackColor = Periwinkle,
+    uncheckedThumbColor = Muted,
+    uncheckedTrackColor = FrostText,
+    uncheckedBorderColor = HairlineSolid,
+)
+
 @Composable
 fun SettingsScreen(vm: SettingsViewModel = hiltViewModel()) {
     val ctx = LocalContext.current
@@ -103,18 +116,25 @@ fun SettingsScreen(vm: SettingsViewModel = hiltViewModel()) {
     fun refresh() { status = vm.refreshStatus(ctx) }
 
     LazyColumn(
-        modifier = Modifier.fillMaxSize().padding(20.dp),
+        modifier = Modifier.fillMaxSize().padding(horizontal = 22.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
-        contentPadding = PaddingValues(bottom = 28.dp)
+        contentPadding = PaddingValues(top = 16.dp, bottom = 24.dp),
     ) {
         item {
-            Text("Settings", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-            Text("Super strict mode. Grant permissions for real blocking.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            if (msg != null) { Spacer(Modifier.height(6.dp)); Text(msg!!, color = MaterialTheme.colorScheme.primary) }
+            Text("Settings", style = MaterialTheme.typography.displayMedium, color = Cream)
+            Text("Super strict mode. Grant permissions for real blocking.", style = MaterialTheme.typography.bodySmall, color = Muted)
+            if (msg != null) {
+                Spacer(Modifier.height(10.dp))
+                Surface(shape = RoundedCornerShape(12.dp), color = GoldSoft, border = BorderStroke(1.dp, Gold.copy(alpha = 0.28f))) {
+                    Text(msg!!, modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp), style = MaterialTheme.typography.bodySmall, color = Gold)
+                }
+            }
         }
 
         item {
-            SectionCard("Permissions / setup") {
+            QuietCard(accent = if (status.accessibility && status.usage && status.overlay) Sage else Rose) {
+                SectionTitle("Permissions / setup")
+                Spacer(Modifier.height(10.dp))
                 StatusRow("Accessibility (blocker)", status.accessibility) {
                     ctx.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                 }
@@ -125,8 +145,7 @@ fun SettingsScreen(vm: SettingsViewModel = hiltViewModel()) {
                     ctx.startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${ctx.packageName}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                 }
                 StatusRow("Default launcher (Home)", status.defaultLauncher) {
-                    val i = Intent(Settings.ACTION_HOME_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    ctx.startActivity(i)
+                    ctx.startActivity(Intent(Settings.ACTION_HOME_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                 }
                 StatusRow("Device admin (anti-uninstall)", status.deviceAdmin) {
                     val comp = ComponentName(ctx, StrictDeviceAdminReceiver::class.java)
@@ -149,76 +168,93 @@ fun SettingsScreen(vm: SettingsViewModel = hiltViewModel()) {
                         })
                     }
                 }
-                Spacer(Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = { refresh() }) { Text("Refresh status") }
-                    OutlinedButton(onClick = {
+                Spacer(Modifier.height(12.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    QuietButton("Refresh", { refresh() }, modifier = Modifier.weight(1f), primary = false)
+                    QuietButton("Start enforcement", {
                         EnforcementService.ensureRunning(ctx)
                         scope.launch { vm.refreshStatus(ctx); refresh() }
                         msg = "Enforcement service started."
-                    }) { Text("Start enforcement") }
+                    }, modifier = Modifier.weight(1.3f), primary = false, accent = Periwinkle)
                 }
+                Spacer(Modifier.height(12.dp))
+                Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(FrostHi.copy(alpha = 0.7f))) {
+                    Text(
+                        "adb shell pm grant ${ctx.packageName} android.permission.WRITE_SECURE_SETTINGS",
+                        modifier = Modifier.padding(12.dp),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Muted,
+                    )
+                }
+            }
+        }
+
+        item {
+            QuietCard(accent = if (s.strictMode) Rose else Sage) {
+                SectionTitle("Strictness")
+                Spacer(Modifier.height(12.dp))
+                SwitchRow(
+                    "Strict mode",
+                    "Default-deny: only Allowed apps can open. Blocker self-heals when possible.",
+                    s.strictMode,
+                ) { wantOn ->
+                    if (wantOn) { vm.setStrict(true); refresh() }
+                    else if (s.pinHash.isNotBlank()) showPinForStrictOff = true else { vm.setStrict(false); refresh() }
+                }
+                HorizontalDivider(color = Hairline)
+                Spacer(Modifier.height(12.dp))
+                SwitchRow(
+                    "Dumb mode",
+                    "Hide and deny non-allowed apps on the home screen outside focus too.",
+                    s.dumbMode,
+                ) { vm.setDumb(it) }
+            }
+        }
+
+        item {
+            QuietCard(accent = Gold) {
+                SectionTitle("PIN & safety")
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    "ADB command (copy manually):\nadb shell pm grant ${ctx.packageName} android.permission.WRITE_SECURE_SETTINGS",
+                    "PIN protects disabling strict mode, opening the settings window, and emergency exit.",
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = Muted,
                 )
-            }
-        }
-
-        item {
-            SectionCard("Strictness") {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text("Strict mode", fontWeight = FontWeight.Medium)
-                        Text("Default-deny: only Allowed apps can open. Blocker self-heals when possible.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    Switch(checked = s.strictMode, onCheckedChange = { wantOn ->
-                        if (wantOn) { vm.setStrict(true); refresh() }
-                        else {
-                            if (s.pinHash.isNotBlank()) showPinForStrictOff = true else { vm.setStrict(false); refresh() }
-                        }
-                    })
-                }
-                Spacer(Modifier.height(8.dp))
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text("Dumb mode", fontWeight = FontWeight.Medium)
-                        Text("Hide/deny non-allowed apps on home and outside focus too.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    Switch(checked = s.dumbMode, onCheckedChange = { vm.setDumb(it) })
-                }
-            }
-        }
-
-        item {
-            SectionCard("PIN & safety") {
-                Text("PIN protects disabling strict mode, opening settings window, and emergency exit.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.height(14.dp))
+                QuietButton(if (s.pinHash.isBlank()) "Set PIN" else "Change PIN", { showSetPin = true }, modifier = Modifier.fillMaxWidth())
                 Spacer(Modifier.height(10.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = { showSetPin = true }) { Text(if (s.pinHash.isBlank()) "Set PIN" else "Change PIN") }
-                    OutlinedButton(onClick = {
-                        if (s.pinHash.isNotBlank()) showPinForSettingsWindow = true else { vm.openSettingsWindow(2); msg = "Settings window open for 2 minutes (self-heal paused)." }
-                    }) { Text("2-min settings window") }
-                }
-                Spacer(Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = {
-                        if (s.pinHash.isNotBlank()) showPinForEmergency = true else { vm.emergencyExit(5); msg = "Emergency exit: strict mode off for 5 minutes." }
-                    }) { Text("Emergency exit (5 min)") }
-                    if (s.emergencyExitUntil > System.currentTimeMillis()) {
-                        TextButton(onClick = { vm.endEmergency(); msg = "Emergency exit cleared." }) { Text("End emergency") }
-                    }
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    QuietButton("2-min settings window", {
+                        if (s.pinHash.isNotBlank()) showPinForSettingsWindow = true
+                        else { vm.openSettingsWindow(2); msg = "Settings window open for 2 minutes (self-heal paused)." }
+                    }, modifier = Modifier.weight(1f), primary = false, accent = Periwinkle)
+                    QuietButton("Emergency exit", {
+                        if (s.pinHash.isNotBlank()) showPinForEmergency = true
+                        else { vm.emergencyExit(5); msg = "Emergency exit: strict mode off for 5 minutes." }
+                    }, modifier = Modifier.weight(1f), primary = false, accent = Rose)
                 }
                 val now = System.currentTimeMillis()
-                if (s.settingsWindowUntil > now) Text("Settings window active until ${formatTs(s.settingsWindowUntil)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
-                if (s.emergencyExitUntil > now) Text("Emergency exit active until ${formatTs(s.emergencyExitUntil)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                if (s.settingsWindowUntil > now) {
+                    Spacer(Modifier.height(10.dp))
+                    Text("Settings window active until ${formatTs(s.settingsWindowUntil)}", style = MaterialTheme.typography.bodySmall, color = Periwinkle)
+                }
+                if (s.emergencyExitUntil > now) {
+                    Spacer(Modifier.height(6.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Emergency exit until ${formatTs(s.emergencyExitUntil)}", style = MaterialTheme.typography.bodySmall, color = Rose)
+                        Spacer(Modifier.weight(1f))
+                        TextButton(onClick = { vm.endEmergency(); msg = "Emergency exit cleared." }) {
+                            Text("END", style = MaterialTheme.typography.labelSmall, color = Gold)
+                        }
+                    }
+                }
             }
         }
 
         item {
-            SectionCard("Pomodoro & rewards") {
+            QuietCard(accent = Periwinkle) {
+                SectionTitle("Pomodoro & rewards")
+                Spacer(Modifier.height(14.dp))
                 var focus by remember(s.focusMinutes) { mutableStateOf(s.focusMinutes.toString()) }
                 var shortB by remember(s.shortBreakMinutes) { mutableStateOf(s.shortBreakMinutes.toString()) }
                 var longB by remember(s.longBreakMinutes) { mutableStateOf(s.longBreakMinutes.toString()) }
@@ -229,16 +265,18 @@ fun SettingsScreen(vm: SettingsViewModel = hiltViewModel()) {
                 var unlockCost by remember(s.unlockCostPer10Min) { mutableStateOf(s.unlockCostPer10Min.toString()) }
                 var cap by remember(s.dailyEarnCap) { mutableStateOf(s.dailyEarnCap.toString()) }
 
-                Text("Durations (minutes)", fontWeight = FontWeight.Medium)
-                Spacer(Modifier.height(6.dp))
+                Text("DURATIONS · MINUTES", style = MaterialTheme.typography.labelSmall, color = Muted)
+                Spacer(Modifier.height(8.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     NumField("Focus", focus, Modifier.weight(1f)) { focus = it }
                     NumField("Short", shortB, Modifier.weight(1f)) { shortB = it }
                     NumField("Long", longB, Modifier.weight(1f)) { longB = it }
                 }
                 Spacer(Modifier.height(8.dp))
-                Text("Rewards / costs (coins)", fontWeight = FontWeight.Medium)
-                Spacer(Modifier.height(6.dp))
+                NumField("Sessions before long break", beforeLong, Modifier.fillMaxWidth()) { beforeLong = it }
+                Spacer(Modifier.height(14.dp))
+                Text("COINS", style = MaterialTheme.typography.labelSmall, color = Muted)
+                Spacer(Modifier.height(8.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     NumField("Habit", habitR, Modifier.weight(1f)) { habitR = it }
                     NumField("To-do", todoR, Modifier.weight(1f)) { todoR = it }
@@ -246,11 +284,11 @@ fun SettingsScreen(vm: SettingsViewModel = hiltViewModel()) {
                 }
                 Spacer(Modifier.height(8.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    NumField("Unlock/10m", unlockCost, Modifier.weight(1f)) { unlockCost = it }
+                    NumField("Unlock / 10m", unlockCost, Modifier.weight(1f)) { unlockCost = it }
                     NumField("Daily cap", cap, Modifier.weight(1f)) { cap = it }
                 }
-                Spacer(Modifier.height(10.dp))
-                Button(onClick = {
+                Spacer(Modifier.height(14.dp))
+                QuietButton("Save changes", {
                     vm.saveDurations(
                         focus.toIntOrNull() ?: 25,
                         shortB.toIntOrNull() ?: 5,
@@ -265,21 +303,23 @@ fun SettingsScreen(vm: SettingsViewModel = hiltViewModel()) {
                         cap.toIntOrNull() ?: 60,
                     )
                     msg = "Saved."
-                }) { Text("Save") }
+                }, modifier = Modifier.fillMaxWidth())
             }
         }
 
         item {
-            SectionCard("How super-strict works") {
+            QuietCard {
+                SectionTitle("How super-strict works")
+                Spacer(Modifier.height(10.dp))
                 Text(
                     "• Default-deny: apps not marked Allowed are blocked.\n" +
                     "• During focus: no pause, no coin unlock. Finish the session.\n" +
-                    "• Outside focus (strict/dumb): blocked apps can be unlocked for 10 min by spending coins.\n" +
-                    "• With WRITE_SECURE_SETTINGS granted, the app re-enables its Accessibility service if it gets turned off (unless you open a 2-min settings window / emergency exit).\n" +
+                    "• Outside focus (strict/dumb): blocked apps can be unlocked for 10 min with coins.\n" +
+                    "• With WRITE_SECURE_SETTINGS granted, the app re-enables its Accessibility service if turned off (unless a settings window / emergency exit is active).\n" +
                     "• Device admin (optional) prevents easy uninstall while enabled.\n" +
-                    "• Emergency exit always available with your PIN.",
+                    "• Emergency exit is always available with your PIN.",
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = Muted,
                 )
             }
         }
@@ -308,19 +348,52 @@ fun SettingsScreen(vm: SettingsViewModel = hiltViewModel()) {
 }
 
 @Composable
-private fun StatusRow(name: String, ok: Boolean, actionLabel: String = "Open", onClick: () -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+private fun SwitchRow(title: String, subtitle: String, checked: Boolean, onChecked: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
-            Text(name, fontWeight = FontWeight.Medium)
-            Text(if (ok) "Granted / OK" else "Not granted", style = MaterialTheme.typography.bodySmall, color = if (ok) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error)
+            Text(title, style = MaterialTheme.typography.titleMedium, color = Cream)
+            Spacer(Modifier.height(4.dp))
+            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = Muted)
         }
-        TextButton(onClick = onClick) { Text(actionLabel) }
+        Spacer(Modifier.width(12.dp))
+        Switch(checked = checked, onCheckedChange = onChecked, colors = quietSwitchColors)
     }
 }
 
 @Composable
+private fun StatusRow(name: String, ok: Boolean, actionLabel: String = "Open", onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(
+            modifier = Modifier
+                .size(26.dp)
+                .clip(CircleShape)
+                .background(if (ok) SageSoft else RoseSoft)
+                .border(1.dp, if (ok) Sage.copy(alpha = 0.5f) else Rose.copy(alpha = 0.4f), CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(if (ok) "✓" else "!", style = MaterialTheme.typography.labelMedium, color = if (ok) Sage else Rose)
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(name, style = MaterialTheme.typography.titleMedium, color = Cream)
+            Text(if (ok) "Granted / OK" else "Not granted", style = MaterialTheme.typography.bodySmall, color = if (ok) Sage else Muted)
+        }
+        TextButton(onClick = onClick) { Text(actionLabel.uppercase(), style = MaterialTheme.typography.labelSmall, color = Gold) }
+    }
+    HorizontalDivider(color = Hairline)
+}
+
+@Composable
 private fun NumField(label: String, value: String, modifier: Modifier = Modifier, onChange: (String) -> Unit) {
-    OutlinedTextField(value = value, onValueChange = { if (it.all { c -> c.isDigit() } && it.length <= 3) onChange(it) }, label = { Text(label) }, singleLine = true, modifier = modifier)
+    OutlinedTextField(
+        value = value,
+        onValueChange = { if (it.all { c -> c.isDigit() } && it.length <= 3) onChange(it) },
+        label = { Text(label) },
+        singleLine = true,
+        modifier = modifier,
+        shape = RoundedCornerShape(14.dp),
+        colors = quietFieldColors(),
+    )
 }
 
 @Composable
@@ -331,13 +404,16 @@ private fun SetPinDialog(currentHash: String, onDismiss: () -> Unit, onSet: (Str
     var error by remember { mutableStateOf<String?>(null) }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(if (currentHash.isBlank()) "Set PIN" else "Change PIN") },
+        containerColor = FrostHi,
+        titleContentColor = Cream,
+        textContentColor = Cream,
+        title = { Text(if (currentHash.isBlank()) "Set PIN" else "Change PIN", style = MaterialTheme.typography.titleLarge) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (currentHash.isNotBlank()) OutlinedTextField(value = current, onValueChange = { if (it.length <= 8 && it.all { c -> c.isDigit() }) current = it }, label = { Text("Current PIN") }, singleLine = true)
-                OutlinedTextField(value = next, onValueChange = { if (it.length <= 8 && it.all { c -> c.isDigit() }) next = it }, label = { Text("New PIN (4-8 digits, blank to clear)") }, singleLine = true)
-                OutlinedTextField(value = confirm, onValueChange = { if (it.length <= 8 && it.all { c -> c.isDigit() }) confirm = it }, label = { Text("Confirm new PIN") }, singleLine = true)
-                if (error != null) Text(error!!, color = MaterialTheme.colorScheme.error)
+                if (currentHash.isNotBlank()) OutlinedTextField(value = current, onValueChange = { if (it.length <= 8 && it.all { c -> c.isDigit() }) current = it }, label = { Text("Current PIN") }, singleLine = true, colors = quietFieldColors())
+                OutlinedTextField(value = next, onValueChange = { if (it.length <= 8 && it.all { c -> c.isDigit() }) next = it }, label = { Text("New PIN (4-8 digits, blank to clear)") }, singleLine = true, colors = quietFieldColors())
+                OutlinedTextField(value = confirm, onValueChange = { if (it.length <= 8 && it.all { c -> c.isDigit() }) confirm = it }, label = { Text("Confirm new PIN") }, singleLine = true, colors = quietFieldColors())
+                if (error != null) Text(error!!, color = Rose, style = MaterialTheme.typography.bodySmall)
             }
         },
         confirmButton = {
@@ -347,9 +423,9 @@ private fun SetPinDialog(currentHash: String, onDismiss: () -> Unit, onSet: (Str
                 if (next.length < 4) { error = "PIN must be at least 4 digits"; return@TextButton }
                 if (next != confirm) { error = "PINs do not match"; return@TextButton }
                 onSet(PinUtil.hash(next))
-            }) { Text("Save") }
+            }) { Text("Save", color = Gold) }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel", color = Muted) } }
     )
 }
 

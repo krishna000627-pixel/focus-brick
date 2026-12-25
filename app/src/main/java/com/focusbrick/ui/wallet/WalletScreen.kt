@@ -1,14 +1,18 @@
 package com.focusbrick.ui.wallet
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
@@ -17,8 +21,8 @@ import com.focusbrick.data.db.LedgerEntity
 import com.focusbrick.data.prefs.SettingsStore
 import com.focusbrick.data.repo.WalletRepo
 import com.focusbrick.domain.model.SettingsState
-import com.focusbrick.ui.common.SectionCard
-import com.focusbrick.ui.common.StatChip
+import com.focusbrick.ui.common.*
+import com.focusbrick.ui.theme.*
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.stateIn
@@ -42,38 +46,71 @@ fun WalletScreen(vm: WalletViewModel = hiltViewModel()) {
     val balance by vm.balance.collectAsState()
     val ledger by vm.ledger.collectAsState()
     val s by vm.settingsState.collectAsState()
-    val fmt = remember { SimpleDateFormat("MMM d, HH:mm", Locale.getDefault()) }
-
-    val earnedToday = 0 // display hint; source of truth is in store (kept simple)
+    val fmt = remember { SimpleDateFormat("MMM d · HH:mm", Locale.getDefault()) }
 
     LazyColumn(
-        modifier = Modifier.fillMaxSize().padding(20.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
-        contentPadding = PaddingValues(bottom = 24.dp)
+        modifier = Modifier.fillMaxSize().padding(horizontal = 22.dp),
+        verticalArrangement = Arrangement.spacedBy(18.dp),
+        contentPadding = PaddingValues(top = 16.dp, bottom = 24.dp),
     ) {
         item {
-            Text("Wallet", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-            Text("Earn coins from habits and completed focus sessions. Spend them on temporary unlocks (only when not focusing).", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("Wallet", style = MaterialTheme.typography.displayMedium, color = Cream)
+            Text("Earn by showing up. Spend on brief escapes.", style = MaterialTheme.typography.bodySmall, color = Muted)
         }
+
+        item {
+            QuietCard(accent = Gold) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("COINS AVAILABLE", style = MaterialTheme.typography.labelSmall, color = Gold)
+                        Spacer(Modifier.height(6.dp))
+                        Text("$balance", style = MaterialTheme.typography.displayLarge.copy(fontSize = 68.sp), color = Cream)
+                        Spacer(Modifier.height(6.dp))
+                        Text("Daily earn cap ${s.dailyEarnCap} · 10 min unlock ${s.unlockCostPer10Min}", style = MaterialTheme.typography.bodySmall, color = Muted)
+                    }
+                    Box(Modifier.size(72.dp).clip(CircleShape).background(Brush.radialGradient(listOf(Gold.copy(alpha = 0.24f), Color.Transparent))), contentAlignment = Alignment.Center) {
+                        Box(
+                            modifier = Modifier
+                                .size(48.dp)
+                                .clip(CircleShape)
+                                .background(GoldSoft)
+                                .border(1.5.dp, Gold.copy(alpha = 0.7f), CircleShape),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Box(Modifier.size(16.dp).clip(CircleShape).background(Gold))
+                        }
+                    }
+                }
+            }
+        }
+
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                StatChip("Balance", "$balance", modifier = Modifier.weight(1f))
-                StatChip("Daily cap", "${s.dailyEarnCap}", modifier = Modifier.weight(1f))
+                StatTile("Unlock / 10 min", "-${s.unlockCostPer10Min}", Modifier.weight(1f), Rose)
+                StatTile("Focus reward", "+${s.focusReward}", Modifier.weight(1f), Sage)
             }
         }
+
         item {
-            SectionCard("Coin rules (strict)") {
+            SectionTitle("Economy")
+            Spacer(Modifier.height(10.dp))
+            QuietCard {
                 RuleRow("Complete habit", "+${s.habitReward}")
                 RuleRow("Complete to-do", "+${s.todoReward}")
-                RuleRow("Complete focus session", "+${s.focusReward}")
-                RuleRow("Unlock blocked app (10 min)", "-${s.unlockCostPer10Min}")
+                RuleRow("Finish focus session", "+${s.focusReward}")
+                RuleRow("10-min app unlock", "-${s.unlockCostPer10Min}")
                 Spacer(Modifier.height(8.dp))
-                Text("No paid unlock during active focus. No double-claiming the same habit period.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(
+                    "No paid unlocks during an active focus session. No double-claiming.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Dim,
+                )
             }
         }
-        item { Text("History", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold) }
+
+        item { SectionTitle("Ledger", "${ledger.size}") }
         if (ledger.isEmpty()) {
-            item { Text("No transactions yet.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            item { QuietCard { Text("No transactions yet — complete a habit or focus session to begin.", style = MaterialTheme.typography.bodySmall, color = Muted) } }
         } else {
             items(ledger, key = { it.id }) { entry ->
                 LedgerRow(entry, fmt)
@@ -83,26 +120,28 @@ fun WalletScreen(vm: WalletViewModel = hiltViewModel()) {
 }
 
 @Composable
-private fun RuleRow(label: String, value: String) {
-    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(label, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-        Text(value, fontWeight = FontWeight.SemiBold, color = if (value.startsWith("+")) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+private fun LedgerRow(entry: LedgerEntity, fmt: SimpleDateFormat) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(8.dp).clip(CircleShape).background(if (entry.amount > 0) Sage else Rose))
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            Text(entry.reason, style = MaterialTheme.typography.titleMedium, color = Cream, maxLines = 1)
+            Text(fmt.format(Date(entry.ts)), style = MaterialTheme.typography.bodySmall, color = Dim)
+        }
+        Text(
+            (if (entry.amount > 0) "+" else "") + "${entry.amount}",
+            style = MaterialTheme.typography.titleMedium,
+            color = if (entry.amount > 0) Sage else Rose,
+        )
     }
+    HorizontalDivider(color = Hairline)
 }
 
 @Composable
-private fun LedgerRow(e: LedgerEntity, fmt: SimpleDateFormat) {
-    Card(shape = RoundedCornerShape(14.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f))) {
-        Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text(e.reason, fontWeight = FontWeight.Medium)
-                Text(fmt.format(Date(e.ts)), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            Text(
-                (if (e.amount > 0) "+" else "") + "${e.amount}",
-                fontWeight = FontWeight.Bold,
-                color = if (e.amount > 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
-            )
-        }
+private fun RuleRow(label: String, value: String) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, color = Cream)
+        Text(value, style = MaterialTheme.typography.titleMedium, color = if (value.startsWith("+")) Sage else Rose)
     }
+    HorizontalDivider(color = Hairline)
 }
