@@ -73,3 +73,18 @@ The app also shows this command in Settings.
 - Personal/hobbyist project. Not designed for Play Store policy compliance.
 - Blocking is "soft" enforcement via Accessibility + overlay; with WRITE_SECURE_SETTINGS self-heal and device admin it is much harder to bypass, but not a true OS kiosk without device-owner/lock-task provisioning.
 - Sounds in `app/src/main/res/raw/` are small CC-licensed UI sounds downloaded from Google Actions sound library.
+
+## Release builds / CI
+
+`.github/workflows/build.yml` builds a **signed release APK** on every push to `main`, on `v*` tags, and manually via **Actions → Build Release APK → Run workflow**.
+
+Signing uses repository secrets (set via `gh secret set` or Settings → Secrets and variables → Actions):
+
+- `RELEASE_KEYSTORE_BASE64` — base64 of the release `.jks` keystore
+- `RELEASE_KEYSTORE_PASSWORD` — store password
+- `RELEASE_KEY_ALIAS` — key alias
+- `RELEASE_KEY_PASSWORD` — key password
+
+The APK is uploaded as the `focus-brick-release` artifact, and on `v*` tags it is attached to a GitHub Release automatically.
+
+Keep the keystore safe: if you lose it, you cannot update the app in-place on devices signed with it (Android requires the same signature for updates).
